@@ -283,3 +283,26 @@ def test_test_duration_tracking(pytester: Pytester):
     result.assert_outcomes(passed=1)
     # Should show duration information
     assert "test_with_duration" in result.stdout.str()
+
+
+def test_call_report_survives_environ_patch(pytester: Pytester):
+    """The call report is written when the test patches os.environ."""
+    pytester.makepyfile(
+        """
+        import os
+        import pytest
+        from unittest import mock
+
+        @pytest.fixture
+        def cleared_environ():
+            with mock.patch.dict(os.environ, clear=True):
+                yield
+
+        @pytest.mark.isolated
+        def test_with_cleared_environ(cleared_environ):
+            assert "PYTEST_SUBPROCESS_REPORT_PATH" not in os.environ
+    """
+    )
+
+    result = pytester.runpytest("-v")
+    result.assert_outcomes(passed=1)

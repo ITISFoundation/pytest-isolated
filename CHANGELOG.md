@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Fix: a Child no longer loses the `call` report of a test that clears or
+  replaces `os.environ` (for example `patch.dict(os.environ, clear=True)`).
+  The report path is now read once at session start. Before, the Parent
+  showed such a test as "crashed with exit code 0".
+
 ## 0.7.0
 
 - New: **Shared Fixtures**
