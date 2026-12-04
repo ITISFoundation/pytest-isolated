@@ -8,7 +8,7 @@ from __future__ import annotations
 from .config import pytest_addoption, pytest_configure
 from .execution import pytest_runtestloop
 from .grouping import pytest_collection_modifyitems
-from .reporting import pytest_runtest_logreport
+from .reporting import pytest_runtest_logreport, pytest_sessionstart
 from .shared_fixtures import pytest_collection_finish
 
 __all__: tuple[str, ...] = (
@@ -18,4 +18,5 @@ __all__: tuple[str, ...] = (
     "pytest_configure",
     "pytest_runtest_logreport",
     "pytest_runtestloop",
+    "pytest_sessionstart",
 )

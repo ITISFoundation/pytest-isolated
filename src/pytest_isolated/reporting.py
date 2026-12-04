@@ -85,9 +85,19 @@ def _format_crash_message(
     return msg
 
 
+# Read once at session start. A test may patch os.environ (for example
+# patch.dict(os.environ, clear=True)) while its call report is logged.
+_report_path: str | None = None
+
+
+def pytest_sessionstart() -> None:
+    global _report_path  # noqa: PLW0603
+    _report_path = os.environ.get(SUBPROC_REPORT_PATH) or None
+
+
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:
     """Write test phase results to a JSONL file when running in subprocess mode."""
-    path = os.environ.get(SUBPROC_REPORT_PATH)
+    path = _report_path
     if not path:
         return
 
