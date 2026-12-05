@@ -698,6 +698,18 @@ def _run_group_pool(
                 # with nothing left to admit or reap.
                 break
 
+            if pending and decide_admissions(
+                pending=pending,
+                running_count=len(running),
+                serial=serial_groups,
+                max_parallel=max_parallel,
+                maxfail_tripped=tripped,
+                exclusive_running=any(
+                    child.name in serial_groups for child in running.values()
+                ),
+            ):
+                continue
+
             if pending or running or finalizing:
                 time.sleep(poll_interval())
     except KeyboardInterrupt:
