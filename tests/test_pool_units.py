@@ -25,6 +25,7 @@ import threading
 import time
 from collections import OrderedDict
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -466,6 +467,172 @@ class TestPipeBufferIncremental:
 class _FakeItem:
     def __init__(self, nodeid: str) -> None:
         self.nodeid = nodeid
+
+
+class TestPoolRefill:
+    @pytest.mark.parametrize(
+        (
+            "names,serial,max_parallel,alive_until_sleep,drain_wait,fail,"
+            "expected,tripped"
+        ),
+        [
+            (
+                "ab",
+                "",
+                1,
+                "",
+                "",
+                "",
+                ["launch a", "emit a", "launch b", "emit b"],
+                False,
+            ),
+            (
+                "abc",
+                "",
+                2,
+                "b",
+                "",
+                "",
+                [
+                    "launch a",
+                    "launch b",
+                    "emit a",
+                    "launch c",
+                    "emit c",
+                    "sleep",
+                    "emit b",
+                ],
+                False,
+            ),
+            (
+                "abcd",
+                "c",
+                2,
+                "b",
+                "",
+                "",
+                [
+                    "launch a",
+                    "launch b",
+                    "emit a",
+                    "sleep",
+                    "emit b",
+                    "launch c",
+                    "emit c",
+                    "launch d",
+                    "emit d",
+                ],
+                False,
+            ),
+            (
+                "ab",
+                "a",
+                2,
+                "a",
+                "",
+                "",
+                ["launch a", "sleep", "emit a", "launch b", "emit b"],
+                False,
+            ),
+            (
+                "abc",
+                "",
+                2,
+                "b",
+                "",
+                "a",
+                ["launch a", "launch b", "emit a", "sleep", "emit b"],
+                True,
+            ),
+            (
+                "ab",
+                "",
+                1,
+                "",
+                "a",
+                "",
+                ["launch a", "launch b", "emit b", "sleep", "emit a"],
+                False,
+            ),
+        ],
+    )
+    def test_refill_and_blocked_admissions(  # noqa: PLR0917
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        names: str,
+        serial: str,
+        max_parallel: int,
+        alive_until_sleep: str,
+        drain_wait: str,
+        fail: str,
+        expected: list[str],
+        tripped: bool,
+    ) -> None:
+        events: list[str] = []
+        sleeps = 0
+        sweeps = 0
+        failed = False
+
+        class FakeChild:
+            def __init__(self, name: str) -> None:
+                self.name = name
+                self.spec = Mock()
+                self.started = 0.0
+
+            def sweep_state(self) -> ChildState:
+                nonlocal sweeps
+                sweeps += 1
+                assert sweeps < 20
+                return _state(
+                    self.name,
+                    alive=self.name in alive_until_sleep and not sleeps,
+                    deadline=float("inf"),
+                )
+
+            def drain_done(self) -> bool:
+                return self.name not in drain_wait or bool(sleeps)
+
+            def finish(self, *, drain_timeout: float) -> None:
+                pass
+
+        def launch(name, spec, *, timeout, capture):  # type: ignore[no-untyped-def]
+            events.append(f"launch {name}")
+            return FakeChild(name)
+
+        def emit(**kwargs):  # type: ignore[no-untyped-def]
+            nonlocal failed
+            name = kwargs["group_name"]
+            events.append(f"emit {name}")
+            failed |= name == fail
+
+        def sleep(interval: float) -> None:
+            nonlocal sleeps
+            sleeps += 1
+            assert sleeps < 5
+            events.append("sleep")
+
+        monkeypatch.setattr(execution, "launch_child", launch)
+        monkeypatch.setattr(execution, "plan_launch", Mock())
+        monkeypatch.setattr(
+            execution, "open_group_temp_root", Mock(return_value=Mock(temp_dir=None))
+        )
+        monkeypatch.setattr(execution, "_process_group_result", emit)
+        monkeypatch.setattr(execution, "_maxfail_tripped", lambda session: failed)
+        monkeypatch.setattr(execution.time, "sleep", sleep)
+
+        groups = OrderedDict((name, [_FakeItem(name)]) for name in names)
+        result = execution._run_group_pool(
+            session=None,  # type: ignore[arg-type]
+            config=None,  # type: ignore[arg-type]
+            ctx=execution.ExecutionContext(session=None),  # type: ignore[arg-type]
+            groups=groups,
+            group_timeouts={},
+            default_timeout=600,
+            serial_groups=frozenset(serial),
+            max_parallel=max_parallel,
+        )
+        assert result is tripped
+        assert events == expected
 
 
 class TestConstructorFailureSafety:
